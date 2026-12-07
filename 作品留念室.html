@@ -7,15 +7,17 @@
 <title>北大留念套框與上傳｜AI 防災創作實驗室</title>
 <!--
 【給管理者／老師的快速設定說明】
-1. 雲端收件網址：請在下方 FRAME_STUDIO_CONFIG.gasUrl 填入你的 Google Apps Script 網路應用程式網址。
+1. 雲端收件網址：已預先填入你的 Google Apps Script 網路應用程式網址。
 2. 未來更換底圖框：
    - 方法 A（放網站伺服器）：直接把新的透明 PNG 覆蓋 frames/frame-portrait.png（直式）與 frames/frame-landscape.png（橫式）。
    - 方法 B（網頁內即時更換）：點擊頁面底部的「⚙️ 管理員設定：更換底圖框／雲端網址」直接選圖測試，並可一鍵匯出新版 frames-data.js 覆蓋原檔（離線也能永久生效）。
 -->
 <script>
 window.FRAME_STUDIO_CONFIG = {
-  // 請將部署好的 Google Apps Script 網路應用程式網址貼在引號內：
+  // 已預先填入你的 Google Apps Script 網路應用程式網址：
   gasUrl: "https://script.google.com/macros/s/AKfycbwh49oGVENBy6_WwJrC6-5Ky2SKckv98Awu5rruX0wRO3WDJXsu3RpN4hx0MQ0QrzC0/exec",
+  // 雲端資料夾網址（供來賓檢查作品是否已上傳）：
+  driveFolderUrl: "https://drive.google.com/drive/folders/1pJrXKSe3XVttuPWewlhFF1qOrDuNIUTB",
   // 伺服器上的外部底框路徑（有放上網站時會自動優先讀取，方便隨時換圖）
   portraitFramePath: "frames/frame-portrait.png",
   landscapeFramePath: "frames/frame-landscape.png",
@@ -24,6 +26,7 @@ window.FRAME_STUDIO_CONFIG = {
 };
 </script>
 <script src="frames/frames-data.js"></script>
+<style id="dynamicPageStyle">@page{size:A4 portrait;margin:0}</style>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800;900&display=swap');
 :root{
@@ -44,6 +47,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .topright{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ghost{border:1px solid var(--line);border-radius:13px;background:#fff;padding:9px 14px;color:var(--ink);font-size:13px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;gap:6px;transition:border-color .15s,transform .15s}
 .ghost:hover{border-color:var(--purple);transform:translateY(-1px)}
+.ghost.drive-link{background:#eef7ff;border-color:#b8d9f5;color:#175580}
+.ghost.drive-link:hover{background:#dff0ff;border-color:#5ca4db}
+.brand{cursor:default;user-select:none}
 
 .page-head{padding:18px 0 24px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
 .kicker{font-size:12px;font-weight:900;color:var(--purple);letter-spacing:.18em;text-transform:uppercase}
@@ -107,7 +113,8 @@ input[type=range]{width:100%;accent-color:var(--purple)}
 .upload-status.ok{background:#184534;color:#c6f7df;border:1px solid #2b7a5c}
 .upload-status.err{background:#4d232b;color:#ffd0d7;border:1px solid #964151}
 
-.admin-box{margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px 22px;margin-bottom:36px}
+.admin-box{display:none;margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px 22px;margin-bottom:36px}
+.admin-box.unlocked{display:block}
 .admin-box summary{font-weight:900;font-size:14px;color:#4a4f66;cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
 .admin-box summary::-webkit-details-marker{display:none}
 .admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;padding-top:16px;border-top:1px dashed var(--line)}
@@ -135,19 +142,39 @@ input[type=range]{width:100%;accent-color:var(--purple)}
   .btn-upload,.btn-print{grid-column:span 1}
 }
 
-/* 列印模式：只印出滿版 A4 套框海報 */
+/* 列印模式：只保留單頁滿版 A4 套框海報，避免重複印出多頁 */
 #printOnlyImg{display:none}
 @media print{
-  @page{margin:0}
-  body *{visibility:hidden !important}
-  #printOnlyImg{display:block !important;visibility:visible !important;position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;margin:0;padding:0}
+  html,body{
+    margin:0 !important;
+    padding:0 !important;
+    width:100% !important;
+    height:100% !important;
+    overflow:hidden !important;
+    background:#fff !important;
+  }
+  body > *:not(#printOnlyImg){
+    display:none !important;
+  }
+  #printOnlyImg{
+    display:block !important;
+    width:100vw !important;
+    height:100vh !important;
+    object-fit:contain !important;
+    margin:0 !important;
+    padding:0 !important;
+    page-break-before:avoid !important;
+    page-break-after:avoid !important;
+    break-after:avoid !important;
+  }
 }
 </style>
 </head>
 <body>
 <header class="container topbar">
-  <div class="brand"><span class="brandmark">🖼️</span><span>北大留念套框與上傳</span></div>
+  <div class="brand" id="brandTrigger"><span class="brandmark">🖼️</span><span>北大留念套框與上傳</span></div>
   <div class="topright">
+    <a class="ghost drive-link" id="driveCheckBtn" href="https://drive.google.com/drive/folders/1pJrXKSe3XVttuPWewlhFF1qOrDuNIUTB" target="_blank" rel="noopener noreferrer">📂 檢查雲端作品 ↗</a>
     <a class="ghost" href="海報工作室.html">🎨 回海報工作室</a>
     <a class="ghost" href="index.html">⌂ 返回首頁</a>
   </div>
@@ -172,11 +199,11 @@ input[type=range]{width:100%;accent-color:var(--purple)}
         <div class="field-row">
           <div>
             <label class="field-label" for="unitInput">學校／單位（選填）</label>
-            <input class="field" id="unitInput" maxlength="24" placeholder="例如：三峽國小">
+            <input class="field" id="unitInput" maxlength="24" placeholder="例如：北大國小">
           </div>
           <div>
             <label class="field-label" for="nameInput">設計者姓名<span class="req">*</span></label>
-            <input class="field" id="nameInput" maxlength="20" placeholder="例如：王小明">
+            <input class="field" id="nameInput" maxlength="20" placeholder="例如：北小大">
           </div>
         </div>
         <div class="filename-box">
@@ -254,8 +281,11 @@ input[type=range]{width:100%;accent-color:var(--purple)}
   <!-- 管理員設定：更換底圖框與雲端網址 -->
   <details class="admin-box" id="adminBox">
     <summary>
-      <span>⚙️ 管理員設定：未來更換底圖框 ／ 設定 Google 雲端收件網址</span>
-      <span style="font-size:12px;color:var(--purple)">展開設定 ▾</span>
+      <span>⚙️ 管理員模式：更換底圖框 ／ 設定 Google 雲端收件網址</span>
+      <span style="display:inline-flex;align-items:center;gap:10px">
+        <button type="button" class="mini-btn" id="hideAdminBtn" style="margin:0;padding:4px 10px">🔒 隱藏管理員面板</button>
+        <span style="font-size:12px;color:var(--purple)">收合／展開 ▾</span>
+      </span>
     </summary>
     <div class="admin-grid">
       <div class="admin-card">
@@ -490,7 +520,6 @@ function renderToCanvas(canvas, isExport = false) {
   // 1. 畫使用者海報（裁切在內框範圍內）
   if (state.userImg) {
     ctx.save();
-    // 裁切區使用 cover 範圍，避免海報溢出外框邊界
     const clipSpec = WINDOW_BOX[ori].cover;
     ctx.beginPath();
     ctx.rect(clipSpec.x * W, clipSpec.y * H, clipSpec.w * W, clipSpec.h * H);
@@ -511,7 +540,6 @@ function renderToCanvas(canvas, isExport = false) {
     ctx.drawImage(state.userImg, dx, dy, dw, dh);
     ctx.restore();
   } else {
-    // 未上傳時的提示畫面
     ctx.save();
     ctx.fillStyle = '#f5f4fa';
     ctx.fillRect(bx, by, bw, bh);
@@ -596,6 +624,7 @@ function setOrientation(ori) {
   state.orientation = ori;
   $('oriPortrait').setAttribute('aria-pressed', String(ori === 'portrait'));
   $('oriLandscape').setAttribute('aria-pressed', String(ori === 'landscape'));
+  $('dynamicPageStyle').textContent = `@page{size:A4 ${ori};margin:0}`;
   updateFilenamePreview();
 }
 
@@ -625,7 +654,6 @@ function handlePhotoFile(file) {
       const img = await loadImage(reader.result);
       state.userImg = img;
       state.userImgDataUrl = reader.result;
-      // 自動偵測圖片直橫式
       const autoOri = img.naturalWidth > img.naturalHeight ? 'landscape' : 'portrait';
       setOrientation(autoOri);
       state.zoom = 100;
@@ -646,7 +674,6 @@ function handlePhotoFile(file) {
   reader.readAsDataURL(file);
 }
 
-// 產生高品質純圖 JPG DataURL（避免過大並統一為 JPG）
 function getPureJpgDataUrl() {
   const img = state.userImg;
   const maxSide = 2800;
@@ -686,7 +713,6 @@ function showUploadStatus(type, html) {
   box.innerHTML = html;
 }
 
-// 事件綁定
 $('unitInput').addEventListener('input', updateFilenamePreview);
 $('nameInput').addEventListener('input', updateFilenamePreview);
 
@@ -745,9 +771,13 @@ $('dlFramedBtn').onclick = () => {
 
 $('printBtn').onclick = () => {
   if (!state.userImg) return;
+  $('dynamicPageStyle').textContent = `@page{size:A4 ${state.orientation};margin:0}`;
   const imgEl = $('printOnlyImg');
+  imgEl.onload = () => {
+    imgEl.onload = null;
+    window.print();
+  };
   imgEl.src = getFramedJpgDataUrl();
-  imgEl.onload = () => window.print();
 };
 
 $('uploadCloudBtn').onclick = async () => {
@@ -761,7 +791,7 @@ $('uploadCloudBtn').onclick = async () => {
   const gasUrl = getGasUrl();
   if (!gasUrl) {
     showUploadStatus('err', '⚠️ 尚未設定 Google 雲端收件網址！請展開下方「⚙️ 管理員設定」貼上 GAS 網址，或先使用上方按鈕下載到本機。');
-    $('adminBox').open = true;
+    unlockAdmin(false);
     $('gasUrlInput').focus();
     return;
   }
@@ -793,10 +823,12 @@ $('uploadCloudBtn').onclick = async () => {
     if (!data.ok) throw new Error(data.error || '雲端回覆錯誤');
 
     confetti();
+    const driveUrl = (window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.driveFolderUrl) || "https://drive.google.com/drive/folders/1pJrXKSe3XVttuPWewlhFF1qOrDuNIUTB";
     showUploadStatus('ok',
       `🎉 <strong>兩張作品皆已成功上傳雲端！</strong><br>` +
       `・純圖檔：<code>${data.pureFilename || f.pure}</code><br>` +
-      `・套框檔：<code>${data.framedFilename || f.framed}</code>`
+      `・套框檔：<code>${data.framedFilename || f.framed}</code><br>` +
+      `<a href="${driveUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:8px;color:#ffe08a;font-weight:900;text-decoration:underline">📂 點此開啟雲端資料夾確認檔案 ↗</a>`
     );
     toast('兩張作品已成功送達後方雲端 🎉');
   } catch (err) {
@@ -809,7 +841,6 @@ $('uploadCloudBtn').onclick = async () => {
   }
 };
 
-// 管理員：更換底框
 function bindCustomFrameInput(inputId, ori) {
   $(inputId).addEventListener('change', e => {
     const file = e.target.files[0];
@@ -877,8 +908,40 @@ $('clearGasBtn').onclick = () => {
   toast('已清除本機覆寫網址');
 };
 
-// 初始化
+// 隱藏式管理員開關：網址加上 ?admin=1，或連點左上角標題 5 下即可顯示
+function unlockAdmin(showMsg = true) {
+  $('adminBox').classList.add('unlocked');
+  $('adminBox').open = true;
+  if (showMsg) {
+    toast('🔓 已開啟管理員設定面板');
+    $('adminBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+if (new URLSearchParams(location.search).get('admin') === '1') {
+  unlockAdmin(false);
+}
+let brandTapCount = 0, brandTapTimer = null;
+$('brandTrigger').addEventListener('click', () => {
+  brandTapCount++;
+  clearTimeout(brandTapTimer);
+  brandTapTimer = setTimeout(() => { brandTapCount = 0; }, 2000);
+  if (brandTapCount >= 5) {
+    brandTapCount = 0;
+    unlockAdmin(true);
+  }
+});
+$('hideAdminBtn').addEventListener('click', e => {
+  e.preventDefault();
+  e.stopPropagation();
+  $('adminBox').classList.remove('unlocked');
+  $('adminBox').open = false;
+  toast('🔒 已隱藏管理員設定面板');
+});
+
 (async () => {
+  if (window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.driveFolderUrl) {
+    $('driveCheckBtn').href = window.FRAME_STUDIO_CONFIG.driveFolderUrl;
+  }
   updateCloudPill();
   await Promise.all([initFrame('portrait'), initFrame('landscape')]);
   updateFilenamePreview();
