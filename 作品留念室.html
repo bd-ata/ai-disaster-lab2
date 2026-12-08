@@ -14,14 +14,20 @@
 -->
 <script>
 window.FRAME_STUDIO_CONFIG = {
-  // 已預先填入你的 Google Apps Script 網路應用程式網址：
+  // 通用 Google Apps Script 網路應用程式網址（所有活動共用同一支，免重新部署）：
   gasUrl: "https://script.google.com/macros/s/AKfycbwh49oGVENBy6_WwJrC6-5Ky2SKckv98Awu5rruX0wRO3WDJXsu3RpN4hx0MQ0QrzC0/exec",
-  // 雲端資料夾網址（供來賓檢查作品是否已上傳）：
-  driveFolderUrl: "https://drive.google.com/drive/folders/1pJrXKSe3XVttuPWewlhFF1qOrDuNIUTB",
+  // 【做法一】活動名稱（留空＝存預設位置；填入如 "火速大挑戰" 則自動在資料夾內建子資料夾與同名試算表分頁）：
+  eventName: "",
+  // 【做法二】獨立雲端資料夾 ID 或完整網址（日後新活動直接貼上新的 Google Drive 資料夾網址或 ID 即可）：
+  folderId: "1pJrXKSe3XVttuPWewlhFF1qOrDuNIUTB",
+  // 【做法二】獨立試算表 ID 或完整網址（日後新活動直接貼上新的 Google 試算表網址或 ID 即可）：
+  sheetId: "1SoNwdfifDzL0UzuL5Mz-tWWI5HaDnnIfvNmez32nIJI",
+  // 雲端資料夾網址（留空時會自動依上方 folderId 產生，供右上角「檢查雲端作品」按鈕使用）：
+  driveFolderUrl: "",
   // 伺服器上的外部底框路徑（有放上網站時會自動優先讀取，方便隨時換圖）
   portraitFramePath: "frames/frame-portrait.png",
   landscapeFramePath: "frames/frame-landscape.png",
-  // 預設活動檔名前綴（可留空）
+  // 預設活動檔名前綴（可留空，例如 "火速大挑戰"）
   filePrefix: ""
 };
 </script>
@@ -308,12 +314,19 @@ input[type=range]{width:100%;accent-color:var(--purple)}
       </div>
 
       <div class="admin-card">
-        <h4>☁️ Google Apps Script 雲端收件網址</h4>
-        <p>貼上部署好的 GAS 網址（以 <code>https://script.google.com/macros/s/.../exec</code> 結尾）即可啟用站內一鍵上傳。建議正式上線時同步貼回本 HTML 頂端的 <code>gasUrl</code> 欄位。</p>
+        <h4>☁️ 雲端收件與活動切換設定（支援直接貼完整網址）</h4>
+        <p>所有活動可共用同一支 GAS，只要替換下方資料夾／試算表網址或 ID 就能切換收件位置（自動濾除多餘參數）。正式發布不同活動時，建議直接修改本 HTML 頂端的 <code>FRAME_STUDIO_CONFIG</code>。</p>
+        <label class="field-label" for="gasUrlInput" style="margin-top:6px">GAS 網路應用程式網址</label>
         <input class="field" id="gasUrlInput" placeholder="https://script.google.com/macros/s/xxxxx/exec">
-        <div style="margin-top:6px">
-          <button type="button" class="mini-btn accent" id="saveGasBtn">✓ 儲存雲端網址</button>
-          <button type="button" class="mini-btn" id="clearGasBtn">清除本機覆寫</button>
+        <label class="field-label" for="folderIdInput" style="margin-top:8px">Google 雲端資料夾 ID 或網址</label>
+        <input class="field" id="folderIdInput" placeholder="貼上資料夾網址或 ID">
+        <label class="field-label" for="sheetIdInput" style="margin-top:8px">Google 試算表 ID 或網址（選填）</label>
+        <input class="field" id="sheetIdInput" placeholder="貼上試算表網址或 ID">
+        <label class="field-label" for="eventNameInput" style="margin-top:8px">活動名稱（選填：填了會自動建子資料夾與分頁）</label>
+        <input class="field" id="eventNameInput" placeholder="例如：火速大挑戰">
+        <div style="margin-top:8px">
+          <button type="button" class="mini-btn accent" id="saveGasBtn">✓ 儲存雲端設定</button>
+          <button type="button" class="mini-btn" id="clearGasBtn">恢復檔案預設值</button>
         </div>
       </div>
     </div>
@@ -330,8 +343,61 @@ input[type=range]{width:100%;accent-color:var(--purple)}
 const $ = id => document.getElementById(id);
 
 const LS_GAS = 'beida_frame_gas_url_v1';
+const LS_FOLDER = 'beida_frame_folder_id_v1';
+const LS_SHEET = 'beida_frame_sheet_id_v1';
+const LS_EVENT = 'beida_frame_event_name_v1';
 const LS_P_FRAME = 'beida_custom_frame_portrait_v1';
 const LS_L_FRAME = 'beida_custom_frame_landscape_v1';
+
+// Web Audio API 上傳成功慶祝音效（不需外掛音檔，離線也能播）
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) {}
+}
+function playSuccessChime() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const notes = [
+      { f: 523.25, t: 0.00, d: 0.16, type: 'sine',     v: 0.16 }, // C5
+      { f: 659.25, t: 0.11, d: 0.18, type: 'triangle', v: 0.15 }, // E5
+      { f: 783.99, t: 0.22, d: 0.22, type: 'triangle', v: 0.15 }, // G5
+      { f: 1046.5, t: 0.34, d: 0.42, type: 'sine',     v: 0.18 }  // C6
+    ];
+    notes.forEach(n => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = n.type;
+      osc.frequency.setValueAtTime(n.f, now + n.t);
+      gain.gain.setValueAtTime(0.0001, now + n.t);
+      gain.gain.exponentialRampToValueAtTime(n.v, now + n.t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.d);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.d + 0.02);
+    });
+  } catch (e) {}
+}
+
+// 自動從完整網址或含參數文字中萃取出乾淨的 Google Drive / Sheets ID
+function extractGoogleId(raw) {
+  if (!raw) return '';
+  let s = String(raw).trim();
+  const folderMatch = s.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch) return folderMatch[1];
+  const docMatch = s.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (docMatch) return docMatch[1];
+  s = s.split(/[?#]/)[0].split('/')[0].trim();
+  return s;
+}
 
 // 輸出解析度（高畫質 A4，列印清晰且上傳快）
 const EXPORT_DIM = {
@@ -390,23 +456,64 @@ function confetti() {
   setTimeout(() => c.replaceChildren(), 2300);
 }
 
+const URL_PARAMS = new URLSearchParams(location.search);
+
 function getGasUrl() {
   const saved = localStorage.getItem(LS_GAS);
   if (saved && saved.trim()) return saved.trim();
   return (window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.gasUrl || '').trim();
 }
 
+function getFolderId() {
+  const q = URL_PARAMS.get('folder');
+  if (q && q.trim()) return extractGoogleId(q);
+  const saved = localStorage.getItem(LS_FOLDER);
+  if (saved && saved.trim()) return extractGoogleId(saved);
+  return extractGoogleId(window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.folderId || '');
+}
+
+function getSheetId() {
+  const q = URL_PARAMS.get('sheet');
+  if (q && q.trim()) return extractGoogleId(q);
+  const saved = localStorage.getItem(LS_SHEET);
+  if (saved && saved.trim()) return extractGoogleId(saved);
+  return extractGoogleId(window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.sheetId || '');
+}
+
+function getEventName() {
+  const q = URL_PARAMS.get('event');
+  if (q && q.trim()) return q.trim();
+  const saved = localStorage.getItem(LS_EVENT);
+  if (saved && saved.trim()) return saved.trim();
+  return (window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.eventName || '').trim();
+}
+
+function getDriveFolderUrl() {
+  const fid = getFolderId();
+  if (fid) return `https://drive.google.com/drive/folders/${fid}`;
+  return (window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.driveFolderUrl || '').trim() || 'https://drive.google.com/drive/folders/1pJrXKSe3XVttuPWewlhFF1qOrDuNIUTB';
+}
+
 function updateCloudPill() {
   const url = getGasUrl();
+  const fid = getFolderId();
+  const sid = getSheetId();
+  const ev = getEventName();
   const pill = $('cloudPill');
   if (url) {
     pill.className = 'status-pill ready';
-    pill.textContent = '☁️ 雲端自動收件已連線（將同時上傳純圖＋套框）';
+    pill.textContent = ev
+      ? `☁️ 雲端收件已連線｜活動：${ev}`
+      : '☁️ 雲端自動收件已連線（將同時上傳純圖＋套框）';
   } else {
     pill.className = 'status-pill warn';
     pill.textContent = '☁️ 尚未設定雲端網址（可先本機下載或點下方設定）';
   }
   $('gasUrlInput').value = url;
+  $('folderIdInput').value = fid;
+  $('sheetIdInput').value = sid;
+  $('eventNameInput').value = ev;
+  $('driveCheckBtn').href = getDriveFolderUrl();
 }
 
 function sanitizeFilename(str) {
@@ -782,6 +889,7 @@ $('printBtn').onclick = () => {
 
 $('uploadCloudBtn').onclick = async () => {
   if (!state.userImg) return;
+  unlockAudio();
   const designerName = $('nameInput').value.trim();
   if (!designerName) {
     toast('請先填寫「設計者姓名」，方便後方雲端辨識作品喔！');
@@ -808,6 +916,9 @@ $('uploadCloudBtn').onclick = async () => {
       unit: $('unitInput').value.trim(),
       name: designerName,
       orientation: state.orientation === 'portrait' ? 'A4直式' : 'A4橫式',
+      eventName: getEventName(),
+      folderId: getFolderId(),
+      sheetId: getSheetId(),
       pureFilename: f.pure,
       pureBase64: pureDataUrl.split(',')[1],
       framedFilename: f.framed,
@@ -822,8 +933,9 @@ $('uploadCloudBtn').onclick = async () => {
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || '雲端回覆錯誤');
 
+    playSuccessChime();
     confetti();
-    const driveUrl = (window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.driveFolderUrl) || "https://drive.google.com/drive/folders/1pJrXKSe3XVttuPWewlhFF1qOrDuNIUTB";
+    const driveUrl = data.folderUrl || getDriveFolderUrl();
     showUploadStatus('ok',
       `🎉 <strong>兩張作品皆已成功上傳雲端！</strong><br>` +
       `・純圖檔：<code>${data.pureFilename || f.pure}</code><br>` +
@@ -893,19 +1005,21 @@ $('exportFramesJsBtn').onclick = () => {
 
 $('saveGasBtn').onclick = () => {
   const val = $('gasUrlInput').value.trim();
-  if (!val) {
-    toast('請先貼上 Google Apps Script 網址');
-    return;
-  }
-  localStorage.setItem(LS_GAS, val);
+  const fid = extractGoogleId($('folderIdInput').value);
+  const sid = extractGoogleId($('sheetIdInput').value);
+  const ev = $('eventNameInput').value.trim();
+  if (val) localStorage.setItem(LS_GAS, val); else localStorage.removeItem(LS_GAS);
+  if (fid) localStorage.setItem(LS_FOLDER, fid); else localStorage.removeItem(LS_FOLDER);
+  if (sid) localStorage.setItem(LS_SHEET, sid); else localStorage.removeItem(LS_SHEET);
+  if (ev) localStorage.setItem(LS_EVENT, ev); else localStorage.removeItem(LS_EVENT);
   updateCloudPill();
-  toast('已儲存雲端收件網址 ✓');
+  toast('已儲存雲端與活動設定 ✓');
 };
 
 $('clearGasBtn').onclick = () => {
-  localStorage.removeItem(LS_GAS);
+  [LS_GAS, LS_FOLDER, LS_SHEET, LS_EVENT].forEach(k => localStorage.removeItem(k));
   updateCloudPill();
-  toast('已清除本機覆寫網址');
+  toast('已恢復 HTML 檔案預設設定');
 };
 
 // 隱藏式管理員開關：網址加上 ?admin=1，或連點左上角標題 5 下即可顯示
@@ -939,9 +1053,6 @@ $('hideAdminBtn').addEventListener('click', e => {
 });
 
 (async () => {
-  if (window.FRAME_STUDIO_CONFIG && window.FRAME_STUDIO_CONFIG.driveFolderUrl) {
-    $('driveCheckBtn').href = window.FRAME_STUDIO_CONFIG.driveFolderUrl;
-  }
   updateCloudPill();
   await Promise.all([initFrame('portrait'), initFrame('landscape')]);
   updateFilenamePreview();
